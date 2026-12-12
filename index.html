@@ -81,6 +81,10 @@ ul.tips{margin:4px 0 0;padding-left:18px;font-size:15px}ul.tips li{margin:3px 0}
 .status{font-size:12px;color:var(--mut);text-align:center;margin:18px 0 6px}
 .btn{display:block;width:100%;min-height:46px;border-radius:12px;background:var(--card);font-weight:600;color:var(--mut)}
 .btn.warn{color:#fca5a5}
+.btn.share{background:var(--acc);color:#111;font-weight:700;margin-bottom:10px}
+.btn.sec{background:var(--card2);color:var(--ink);margin-top:8px}
+#shT{width:100%;height:220px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink);padding:10px;font:13px/1.4 ui-monospace,Menlo,monospace;margin:10px 0}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:var(--ink);color:#111;padding:10px 16px;border-radius:12px;font-weight:600;font-size:14px;z-index:10;opacity:0;transition:opacity .2s;pointer-events:none}.toast.on{opacity:1}
 /* timer */
 .timer{position:fixed;left:0;right:0;bottom:calc(62px + env(safe-area-inset-bottom));z-index:5;pointer-events:none}
 .timer .in{max-width:560px;margin:0 auto 8px;padding:0 10px}
@@ -171,6 +175,14 @@ nav button[aria-current=page]{color:var(--acc)}
   <input id="mI" inputmode="text" autocomplete="off">
   <div class="two"><button id="mC">Cancelar</button><button class="pri" id="mO">Guardar</button></div>
 </div></div>
+
+<div class="modal" id="shM" hidden><div class="card">
+  <h2>Copiá el texto</h2>
+  <div class="mut" style="font-size:14px;margin-top:4px">Mantené apretado, elegí “Seleccionar todo” y copiá. Después pegalo en el chat con Claude.</div>
+  <textarea id="shT" readonly></textarea>
+  <div class="two"><button id="shC">Cerrar</button><button class="pri" id="shK">Copiar</button></div>
+</div></div>
+<div class="toast" id="toast" role="status"></div>
 
 <script>
 {
@@ -394,6 +406,7 @@ function renderTrain(){
       ${lvl?`<div class="lv" role="group" aria-label="Nivel">${["F","N","D"].map(L=>`<button data-i="${i}" data-k="${k}" data-l="${L}" aria-pressed="${(z.l||"N")===L}" title="${{F:"Más fácil",N:"Normal",D:"Más difícil"}[L]}">${L}</button>`).join("")}</div>`:""}
       <button class="ck" data-i="${i}" data-k="${k}" aria-pressed="${!!z.done}" aria-label="Serie ${k+1} hecha">${CK}</button></div>`}).join("")}</div></section>`});
   h+=`<p class="status" id="st">${sync==="db"?"Se guarda solo en tu cuenta · cualquier dispositivo":sync==="wait"?"Conectando…":"Se guarda en este dispositivo"}</p>`;
+  if(hasData(s))h+=`<button class="btn share" id="shDay">Compartir entrenamiento de hoy</button>`;
   if(s&&Object.keys(s.sets).length)h+=`<button class="btn warn" id="clr">Vaciar la sesión de hoy</button>`;
   $("main").innerHTML=h;
 }
@@ -404,6 +417,7 @@ function renderProg(){
   ${bw.length>1?'<div class="chart" id="bwc"><svg></svg></div>':""}
   <div class="bwrow"><label><input id="bwIn" inputmode="decimal" placeholder="${lb?esc(lb.kg):"75"}" aria-label="Peso corporal de hoy"><small>kg</small></label><button id="bwAdd">Anotar hoy</button></div>
   ${bw.length?`<div class="bwl">${bw.slice(-6).reverse().map(z=>`<span>${fmtD(z.date)} · ${String(z.kg).replace(".",",")} kg<button data-bwdel="${esc(z.date)}" aria-label="Borrar">✕</button></span>`).join("")}</div>`:""}</div>`;
+  h+=`<div class="card"><h2>Compartir con Claude</h2><div class="mut" style="font-size:14px;margin-top:4px">Manda todo lo que anotaste (sesiones, kilos y peso corporal) como texto para pegarlo en el chat.</div><button class="btn share" id="shAll" style="margin:12px 0 0">Compartir todo el historial</button></div>`;
   h+=`<div class="card"><h2>Progreso · Día ${d+1}</h2><div class="mut" style="font-size:14px;margin-top:4px">${L.length?L.length+(L.length===1?" sesión anotada en ":" sesiones anotadas en ")+(m==="gym"?"gimnasio":"a bordo")+".":"Todavía no anotaste sesiones de este día."}</div></div>`;
   if(!L.length){$("main").innerHTML=h+'<div class="empty">Cuando completes series en Entrenar, acá vas a ver cómo suben tus kilos y repeticiones.</div>';return}
   P[m].days[d].ex.forEach((x,i)=>{
@@ -466,9 +480,39 @@ document.addEventListener("click",e=>{
     const card=$("ex"+i);card.classList.toggle("done",a.filter(q=>q&&q.done).length>=x.s);
     if(z.done){const lastSet=k===x.s-1;startTimer(x.rest,lastSet?"Siguiente ejercicio":x.n+" · serie "+(k+2))}
     return}
+  if(b.id==="shDay"){const c=cur();if(c.s)shareText("Entrenamiento "+fmtD(c.s.date),sessionText(c.s)+bwLine());return}
+  if(b.id==="shAll"){shareText("Historial de entrenamiento",historyText());return}
   if(b.dataset.reps!=null){openModal(+b.dataset.reps);return}
   if(b.id==="clr"){if(b.dataset.sure){const c=cur();delete S.sessions[c.id];saveLocal();push(c.id);render()}else{b.dataset.sure=1;b.textContent="Tocá de nuevo para confirmar"}return}
 });
+
+/* ---------- share ---------- */
+const MODE={gym:"Gimnasio",bordo:"A bordo"},LVL={F:"más fácil",N:"normal",D:"más difícil"};
+const fmtL=s=>{const [y,m,d]=s.split("-");return d+"/"+m+"/"+y};
+function hasData(s){return !!s&&(Object.values(s.sets||{}).some(a=>a.some(z=>z&&(z.r||z.kg||z.done)))||Object.keys(s.mob||{}).length>0)}
+function sessionText(s){const day=P[s.mode].days[s.day];if(!day)return"";
+  const L=[fmtL(s.date)+" · "+MODE[s.mode]+" · Día "+(s.day+1)+" ("+day.t+")"];
+  if(s.mode==="gym"&&s.mob){const n=Object.keys(s.mob).length;if(n)L.push("Movilidad: "+n+"/"+MOB[s.day].length+" hecha")}
+  day.ex.forEach((x,i)=>{const a=(s.sets||{})[i]||[],kg=s.mode==="gym"&&!x.bw,u=x.u==="s"?" s":"";
+    const sets=a.map(z=>z&&(z.r||z.kg)?(kg&&z.kg?z.kg+" kg × ":"")+(z.r||"?")+u+(s.mode==="bordo"&&z.l?" ("+LVL[z.l]+")":"")+(z.done?"":" [sin marcar]"):null).filter(Boolean);
+    L.push("- "+x.n+": "+(sets.length?sets.join(", "):"no hecho")+" (objetivo "+x.s+"×"+(repsOf(s.mode,s.day,i)||"?")+")")});
+  return L.join("\n")}
+function bwLine(){const b=S.bw||[];if(!b.length)return"";const z=b[b.length-1];return"\nPeso corporal: "+String(z.kg).replace(".",",")+" kg ("+fmtL(z.date)+")"}
+function historyText(){const L=Object.values(S.sessions).filter(hasData).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0));
+  let t="Mi historial de entrenamiento ("+L.length+(L.length===1?" sesión":" sesiones")+")\n";
+  if(S.bw&&S.bw.length)t+="\nPeso corporal:\n"+S.bw.map(z=>"- "+fmtL(z.date)+": "+String(z.kg).replace(".",",")+" kg").join("\n")+"\n";
+  t+=L.length?"\n"+L.map(sessionText).join("\n\n"):"\nTodavía no hay sesiones anotadas.";
+  return t}
+function toast(m){const t=$("toast");t.textContent=m;t.classList.add("on");clearTimeout(toast.t);toast.t=setTimeout(()=>t.classList.remove("on"),2200)}
+async function copyText(t){try{if(navigator.clipboard&&window.isSecureContext){await navigator.clipboard.writeText(t);return true}}catch(e){}
+  try{const a=document.createElement("textarea");a.value=t;a.setAttribute("readonly","");a.style.cssText="position:fixed;opacity:0";document.body.appendChild(a);a.select();const ok=document.execCommand("copy");a.remove();return ok}catch(e){return false}}
+async function shareText(title,text){
+  if(navigator.share){try{await navigator.share({title,text});return}catch(e){if(e&&e.name==="AbortError")return}}
+  if(await copyText(text)){toast("Copiado: pegalo en el chat con Claude");return}
+  $("shT").value=text;$("shM").hidden=false}
+$("shC").onclick=()=>{$("shM").hidden=true};
+$("shK").onclick=async()=>{const t=$("shT");t.focus();t.select();if(await copyText(t.value)){$("shM").hidden=true;toast("Copiado")}};
+$("shM").addEventListener("click",e=>{if(e.target.id==="shM")$("shM").hidden=true});
 
 /* ---------- reps modal ---------- */
 let mi=null;
