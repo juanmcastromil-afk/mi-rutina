@@ -512,7 +512,7 @@ function sessionText(s){const day=P[s.mode].days[s.day];if(!day)return"";
     L.push("- "+x.n+": "+(sets.length?sets.join(", "):"no hecho")+" (objetivo "+x.s+"×"+(repsOf(s.mode,s.day,i)||"?")+")")});
   return L.join("\n")}
 function bwLine(){const b=S.bw||[];if(!b.length)return"";const z=b[b.length-1];return"\nPeso corporal: "+String(z.kg).replace(".",",")+" kg ("+fmtL(z.date)+")"}
-function historyText(){const L=Object.values(S.sessions).filter(hasData).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0));
+function historyText(){mergeIn(readLS());const L=Object.values(S.sessions).filter(hasData).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0));
   let t="Mi historial de entrenamiento ("+L.length+(L.length===1?" sesión":" sesiones")+")\nDesde: "+SRC()+"\n";
   if(S.bw&&S.bw.length)t+="\nPeso corporal:\n"+S.bw.map(z=>"- "+fmtL(z.date)+": "+String(z.kg).replace(".",",")+" kg").join("\n")+"\n";
   t+=L.length?"\n"+L.map(sessionText).join("\n\n"):"\nTodavía no hay sesiones anotadas.";
