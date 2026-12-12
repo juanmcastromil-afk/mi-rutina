@@ -350,9 +350,22 @@ const today=()=>{const d=new Date();return d.getFullYear()+"-"+String(d.getMonth
 const fmtD=s=>{const [y,m,d]=s.split("-");return +d+"/"+ +m};
 const $=id=>document.getElementById(id);
 
-let S={sessions:{},prefs:{reps:{}},bw:[],ui:{mode:"gym",day:0,view:"train"}};
-try{const j=JSON.parse(localStorage.getItem(LSK)||"null");if(j){S.sessions=j.sessions||{};S.prefs=Object.assign({reps:{}},j.prefs);S.ui=Object.assign(S.ui,j.ui);S.bw=Array.isArray(j.bw)?j.bw:[]}}catch(e){}
-const saveLocal=()=>{try{localStorage.setItem(LSK,JSON.stringify(S))}catch(e){}};
+let S={sessions:{},prefs:{reps:{}},bw:[],del:{},ui:{mode:"gym",day:0,view:"train"}};
+try{const j=JSON.parse(localStorage.getItem(LSK)||"null");if(j){S.sessions=j.sessions||{};S.prefs=Object.assign({reps:{}},j.prefs);S.ui=Object.assign(S.ui,j.ui);S.bw=Array.isArray(j.bw)?j.bw:[];S.del=j.del&&typeof j.del==="object"?j.del:{}}}catch(e){}
+/* guardado: se mezcla con lo que ya hay en el dispositivo para que una ventana vieja no pise datos nuevos */
+const readLS=()=>{try{return JSON.parse(localStorage.getItem(LSK)||"null")}catch(e){return null}};
+const goneBW=new Set();
+function mergeIn(j){if(!j)return false;let ch=false;S.del=S.del||{};
+  for(const [k,t] of Object.entries(j.del||{}))if(!(S.del[k]>=t))S.del[k]=t;
+  for(const [k,t] of Object.entries(S.del))if(S.sessions[k]&&(S.sessions[k].ts||0)<=t){delete S.sessions[k];ch=true}
+  for(const [k,v] of Object.entries(j.sessions||{})){if(!v||(S.del[k]>=(v.ts||0)))continue;const l=S.sessions[k];if(!l||(v.ts||0)>(l.ts||0)){S.sessions[k]=v;ch=true}}
+  if(Array.isArray(j.bw)){const m={};for(const z of S.bw)m[z.date]=z;let b=false;for(const z of j.bw){if(z&&z.date&&!goneBW.has(z.date)&&!m[z.date]){m[z.date]=z;b=true}}if(b){S.bw=Object.values(m).sort((a,c)=>a.date<c.date?-1:1);ch=true}}
+  if(j.prefs&&j.prefs.reps)for(const [k,v] of Object.entries(j.prefs.reps))if(!(k in S.prefs.reps)){S.prefs.reps[k]=v;ch=true}
+  return ch}
+let saveFail=false;
+const saveLocal=()=>{try{mergeIn(readLS());localStorage.setItem(LSK,JSON.stringify(S));saveFail=false;const st=document.getElementById("st");if(st&&sync!=="db"){const d=new Date();st.textContent="Guardado en este dispositivo · "+String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}}
+  catch(e){console.warn(e);if(!saveFail){saveFail=true;setTimeout(()=>toast("¡No se pudo guardar! Compartí el entrenamiento antes de cerrar"),0)}}};
+try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist().catch(()=>{})}catch(e){}
 
 let db=null,col=null,sync="local";
 const key=(m,d,i)=>m+"-"+d+"-"+i;
@@ -471,7 +484,7 @@ document.addEventListener("click",e=>{
     b.parentNode.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",x===b));touch(c.id);return}
   if(b.dataset.mob!=null){const c=ensure();c.s.mob=Object.assign({},c.s.mob);const i=b.dataset.mob;c.s.mob[i]=!c.s.mob[i];if(!c.s.mob[i])delete c.s.mob[i];b.setAttribute("aria-pressed",!!c.s.mob[i]);touch(c.id);return}
   if(b.id==="bwAdd"){const v=num($("bwIn").value);if(!v||v<25||v>300)return;const t=today();S.bw=(S.bw||[]).filter(z=>z.date!==t);S.bw.push({date:t,kg:v});S.bw.sort((a,c)=>a.date<c.date?-1:1);saveBW();render();return}
-  if(b.dataset.bwdel){S.bw=(S.bw||[]).filter(z=>z.date!==b.dataset.bwdel);saveBW();render();return}
+  if(b.dataset.bwdel){goneBW.add(b.dataset.bwdel);S.bw=(S.bw||[]).filter(z=>z.date!==b.dataset.bwdel);saveBW();render();return}
   if(b.classList.contains("ck")){unlock();const c=ensure(),i=+b.dataset.i,k=+b.dataset.k,a=c.s.sets[i]=c.s.sets[i]||[],x=P[c.m].days[c.d].ex[i];
     const row=b.parentNode,z=Object.assign({},a[k]);
     row.querySelectorAll("input").forEach(inp=>{if(!inp.value&&inp.placeholder){inp.value=inp.placeholder;z[inp.dataset.f]=inp.placeholder}});
@@ -483,11 +496,12 @@ document.addEventListener("click",e=>{
   if(b.id==="shDay"){const c=cur();if(c.s)shareText("Entrenamiento "+fmtD(c.s.date),sessionText(c.s)+bwLine());return}
   if(b.id==="shAll"){shareText("Historial de entrenamiento",historyText());return}
   if(b.dataset.reps!=null){openModal(+b.dataset.reps);return}
-  if(b.id==="clr"){if(b.dataset.sure){const c=cur();delete S.sessions[c.id];saveLocal();push(c.id);render()}else{b.dataset.sure=1;b.textContent="Tocá de nuevo para confirmar"}return}
+  if(b.id==="clr"){if(b.dataset.sure){const c=cur();S.del=S.del||{};S.del[c.id]=Date.now();delete S.sessions[c.id];saveLocal();push(c.id);render()}else{b.dataset.sure=1;b.textContent="Tocá de nuevo para confirmar"}return}
 });
 
 /* ---------- share ---------- */
 const MODE={gym:"Gimnasio",bordo:"A bordo"},LVL={F:"más fácil",N:"normal",D:"más difícil"};
+const SRC=()=>window.claude&&window.claude.use?"Claude (página web)":(matchMedia("(display-mode: standalone)").matches||navigator.standalone)?"app instalada en el celular":"navegador";
 const fmtL=s=>{const [y,m,d]=s.split("-");return d+"/"+m+"/"+y};
 function hasData(s){return !!s&&(Object.values(s.sets||{}).some(a=>a.some(z=>z&&(z.r||z.kg||z.done)))||Object.keys(s.mob||{}).length>0)}
 function sessionText(s){const day=P[s.mode].days[s.day];if(!day)return"";
@@ -498,8 +512,8 @@ function sessionText(s){const day=P[s.mode].days[s.day];if(!day)return"";
     L.push("- "+x.n+": "+(sets.length?sets.join(", "):"no hecho")+" (objetivo "+x.s+"×"+(repsOf(s.mode,s.day,i)||"?")+")")});
   return L.join("\n")}
 function bwLine(){const b=S.bw||[];if(!b.length)return"";const z=b[b.length-1];return"\nPeso corporal: "+String(z.kg).replace(".",",")+" kg ("+fmtL(z.date)+")"}
-function historyText(){const L=Object.values(S.sessions).filter(hasData).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0));
-  let t="Mi historial de entrenamiento ("+L.length+(L.length===1?" sesión":" sesiones")+")\n";
+function historyText(){mergeIn(readLS());const L=Object.values(S.sessions).filter(hasData).sort((a,b)=>a.date<b.date?-1:a.date>b.date?1:(a.ts||0)-(b.ts||0));
+  let t="Mi historial de entrenamiento ("+L.length+(L.length===1?" sesión":" sesiones")+")\nDesde: "+SRC()+"\n";
   if(S.bw&&S.bw.length)t+="\nPeso corporal:\n"+S.bw.map(z=>"- "+fmtL(z.date)+": "+String(z.kg).replace(".",",")+" kg").join("\n")+"\n";
   t+=L.length?"\n"+L.map(sessionText).join("\n\n"):"\nTodavía no hay sesiones anotadas.";
   return t}
@@ -538,6 +552,11 @@ $("tp").onclick=()=>{T.end+=15000;T.total+=15;T.fired=false;$("timer").classList
 $("tm").onclick=()=>{T.end=Math.max(Date.now(),T.end-15000);tick()};
 $("tx").onclick=stopTimer;
 document.addEventListener("visibilitychange",()=>{if(!document.hidden&&T.end)tick()});
+/* al volver a la app (o si otra ventana guardó), traer lo último guardado */
+function refreshLS(){if(mergeIn(readLS())){const a=document.activeElement;if(!(a&&a.tagName==="INPUT"))render()}}
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refreshLS()});
+window.addEventListener("pageshow",refreshLS);window.addEventListener("focus",refreshLS);
+window.addEventListener("storage",e=>{if(e.key===LSK)refreshLS()});
 
 /* ---------- cloud sync ---------- */
 async function connect(){
